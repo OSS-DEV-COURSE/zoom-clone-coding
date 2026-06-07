@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Peer, { type MediaConnection } from 'peerjs'
 import { io, type Socket } from 'socket.io-client'
-import type { Participant, RemoteStream } from '../types/meeting'
+import type {
+  MediaState,
+  MediaStateUpdate,
+  Participant,
+  RemoteStream,
+} from '../types/meeting'
 
 type ActivityLog = {
   id: string
@@ -12,6 +17,7 @@ type UsePeerConnectionOptions = {
   roomId: string
   nickname: string
   localStream: MediaStream | null
+  mediaState: MediaState
   enabled?: boolean
 }
 
@@ -48,6 +54,7 @@ export function usePeerConnection({
   roomId,
   nickname,
   localStream,
+  mediaState,
   enabled = true,
 }: UsePeerConnectionOptions): UsePeerConnectionResult {
   const userId = useMemo(() => getOrCreateUserId(), [])
@@ -56,6 +63,12 @@ export function usePeerConnection({
   const [isPeerReady, setIsPeerReady] = useState(false)
   const callsRef = useRef<Map<string, MediaConnection>>(new Map())
   const nicknamesRef = useRef<Map<string, string>>(new Map())
+  const socketRef = useRef<Socket | null>(null)
+  const mediaStateRef = useRef(mediaState)
+
+  useEffect(() => {
+    mediaStateRef.current = mediaState
+  }, [mediaState])
 
   useEffect(() => {
     if (!enabled || !roomId.trim() || !nickname.trim() || !localStream) {
@@ -66,6 +79,8 @@ export function usePeerConnection({
       path: '/socket.io',
       transports: ['websocket'],
     })
+
+    socketRef.current = socket
 
     const peer = new Peer(userId)
     const calls = callsRef.current
@@ -123,6 +138,12 @@ export function usePeerConnection({
         userId,
         nickname,
       })
+      socket.emit('user-media-state-changed', {
+        roomId,
+        userId,
+        isAudioEnabled: mediaStateRef.current.isAudioEnabled,
+        isVideoEnabled: mediaStateRef.current.isVideoEnabled,
+      })
     })
 
     peer.on('call', (call) => {
@@ -177,9 +198,28 @@ export function usePeerConnection({
       removeRemoteParticipant(leftUserId)
     })
 
+    socket.on('user-media-state-updated', ({
+      userId: remoteUserId,
+      nickname: remoteNickname,
+      isAudioEnabled,
+    }: MediaStateUpdate) => {
+      if (remoteUserId === userId) {
+        return
+      }
+
+      const resolvedNickname = remoteNickname || nicknames.get(remoteUserId) || remoteUserId
+      nicknames.set(remoteUserId, resolvedNickname)
+      addLog(
+        isAudioEnabled
+          ? `${resolvedNickname}님이 음소거를 해제했습니다.`
+          : `${resolvedNickname}님이 음소거했습니다.`,
+      )
+    })
+
     return () => {
       socket.emit('leave-room')
       socket.disconnect()
+      socketRef.current = null
       calls.forEach((call) => call.close())
       calls.clear()
       nicknames.clear()
@@ -187,7 +227,32 @@ export function usePeerConnection({
       setRemoteStreams([])
       setIsPeerReady(false)
     }
-  }, [enabled, localStream, nickname, roomId, userId])
+  }, [
+    enabled,
+    localStream,
+    nickname,
+    roomId,
+    userId,
+  ])
+
+  useEffect(() => {
+    if (!enabled || !roomId.trim() || !socketRef.current) {
+      return
+    }
+
+    socketRef.current.emit('user-media-state-changed', {
+      roomId,
+      userId,
+      isAudioEnabled: mediaState.isAudioEnabled,
+      isVideoEnabled: mediaState.isVideoEnabled,
+    })
+  }, [
+    enabled,
+    mediaState.isAudioEnabled,
+    mediaState.isVideoEnabled,
+    roomId,
+    userId,
+  ])
 
   return {
     userId,

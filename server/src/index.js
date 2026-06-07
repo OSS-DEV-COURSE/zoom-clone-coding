@@ -128,6 +128,33 @@ io.on("connection", (socket) => {
     delete socket.data.nickname;
   });
 
+  socket.on("user-media-state-changed", ({
+    roomId,
+    userId,
+    isAudioEnabled,
+    isVideoEnabled,
+  }) => {
+    const normalizedRoomId = roomId?.trim() || socket.data.roomId;
+    const normalizedUserId = userId?.trim() || socket.data.userId;
+    const nickname = socket.data.nickname;
+
+    if (
+      !normalizedRoomId ||
+      !normalizedUserId ||
+      typeof isAudioEnabled !== "boolean" ||
+      typeof isVideoEnabled !== "boolean"
+    ) {
+      return;
+    }
+
+    socket.to(normalizedRoomId).emit("user-media-state-updated", {
+      userId: normalizedUserId,
+      nickname,
+      isAudioEnabled,
+      isVideoEnabled,
+    });
+  });
+
   socket.on("disconnect", () => {
     const roomId = socket.data.roomId;
     const userId = socket.data.userId;

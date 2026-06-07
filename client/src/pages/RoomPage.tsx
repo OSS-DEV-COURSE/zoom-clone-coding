@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import ControlBar from '../components/ControlBar'
 import VideoGrid from '../components/VideoGrid'
@@ -13,10 +13,16 @@ function RoomPage() {
   const { roomId = '' } = useParams()
   const nickname = useMemo(() => localStorage.getItem(nicknameStorageKey)?.trim() ?? '', [])
   const { localStream, isLoading, error } = useMediaStream()
+  const [isAudioEnabled, setIsAudioEnabled] = useState(true)
+  const isVideoEnabled = localStream?.getVideoTracks().every((track) => track.enabled) ?? true
   const { activityLogs, remoteStreams, userId, isPeerReady } = usePeerConnection({
     roomId,
     nickname,
     localStream,
+    mediaState: {
+      isAudioEnabled,
+      isVideoEnabled,
+    },
     enabled: Boolean(roomId && nickname && localStream && !error),
   })
 
@@ -25,6 +31,20 @@ function RoomPage() {
       navigate('/', { replace: true })
     }
   }, [navigate, nickname])
+
+  useEffect(() => {
+    if (!localStream) {
+      return
+    }
+
+    localStream.getAudioTracks().forEach((track) => {
+      track.enabled = isAudioEnabled
+    })
+  }, [isAudioEnabled, localStream])
+
+  function handleToggleAudio() {
+    setIsAudioEnabled((previousState) => !previousState)
+  }
 
   if (!nickname) {
     return null
@@ -104,6 +124,10 @@ function RoomPage() {
                   <dd>{isLoading ? '권한 요청 중' : error ? '연결 실패' : '연결 완료'}</dd>
                 </div>
                 <div>
+                  <dt>마이크 상태</dt>
+                  <dd>{isAudioEnabled ? '켜짐' : '꺼짐'}</dd>
+                </div>
+                <div>
                   <dt>원격 참가자 수</dt>
                   <dd>{remoteStreams.length}명</dd>
                 </div>
@@ -113,7 +137,7 @@ function RoomPage() {
         </section>
       </section>
 
-      <ControlBar />
+      <ControlBar isAudioEnabled={isAudioEnabled} onToggleAudio={handleToggleAudio} />
     </main>
   )
 }
