@@ -1,12 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Peer, { type MediaConnection } from 'peerjs'
 import { io, type Socket } from 'socket.io-client'
-
-export type RemoteStream = {
-  userId: string
-  nickname?: string
-  stream: MediaStream
-}
+import type { Participant, RemoteStream } from '../types/meeting'
 
 type ActivityLog = {
   id: string
@@ -59,6 +54,8 @@ export function usePeerConnection({
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([])
   const [remoteStreams, setRemoteStreams] = useState<RemoteStream[]>([])
   const [isPeerReady, setIsPeerReady] = useState(false)
+  const callsRef = useRef<Map<string, MediaConnection>>(new Map())
+  const nicknamesRef = useRef<Map<string, string>>(new Map())
 
   useEffect(() => {
     if (!enabled || !roomId.trim() || !nickname.trim() || !localStream) {
@@ -71,8 +68,8 @@ export function usePeerConnection({
     })
 
     const peer = new Peer(userId)
-    const calls = new Map<string, MediaConnection>()
-    const nicknames = new Map<string, string>()
+    const calls = callsRef.current
+    const nicknames = nicknamesRef.current
 
     function addLog(message: string) {
       console.log(message)
@@ -82,21 +79,40 @@ export function usePeerConnection({
       ].slice(0, 8))
     }
 
+    function removeRemoteParticipant(remoteUserId: string) {
+      calls.delete(remoteUserId)
+      nicknames.delete(remoteUserId)
+      setRemoteStreams((previousStreams) =>
+        previousStreams.filter((stream) => stream.userId !== remoteUserId),
+      )
+    }
+
     function bindCallEvents(call: MediaConnection, remoteUserId: string, remoteNickname?: string) {
+      if (remoteNickname) {
+        nicknames.set(remoteUserId, remoteNickname)
+      }
+
       call.on('stream', (stream) => {
+        const resolvedNickname =
+          remoteNickname ??
+          nicknames.get(remoteUserId) ??
+          remoteUserId
+
         setRemoteStreams((previousStreams) =>
           upsertRemoteStream(previousStreams, {
             userId: remoteUserId,
-            nickname: remoteNickname ?? nicknames.get(remoteUserId),
+            nickname: resolvedNickname,
             stream,
           }),
         )
       })
 
       call.on('close', () => {
-        setRemoteStreams((previousStreams) =>
-          previousStreams.filter((stream) => stream.userId !== remoteUserId),
-        )
+        removeRemoteParticipant(remoteUserId)
+      })
+
+      call.on('error', () => {
+        removeRemoteParticipant(remoteUserId)
       })
     }
 
@@ -111,16 +127,24 @@ export function usePeerConnection({
 
     peer.on('call', (call) => {
       const remoteUserId = call.peer
-      const remoteNickname = nicknames.get(remoteUserId)
+      const metadata = call.metadata as Partial<Participant> | undefined
+      const remoteNickname =
+        metadata?.nickname ??
+        nicknames.get(remoteUserId) ??
+        remoteUserId
 
-      calls.get(remoteUserId)?.close()
+      if (calls.has(remoteUserId)) {
+        call.close()
+        return
+      }
+
       calls.set(remoteUserId, call)
 
       call.answer(localStream)
       bindCallEvents(call, remoteUserId, remoteNickname)
     })
 
-    socket.on('user-joined', ({ userId: remoteUserId, nickname: remoteNickname }: { userId: string; nickname: string }) => {
+    socket.on('user-joined', ({ userId: remoteUserId, nickname: remoteNickname }: Participant) => {
       nicknames.set(remoteUserId, remoteNickname)
       addLog(`새 참가자 입장: ${remoteNickname}`)
 
@@ -132,7 +156,12 @@ export function usePeerConnection({
         return
       }
 
-      const call = peer.call(remoteUserId, localStream)
+      const call = peer.call(remoteUserId, localStream, {
+        metadata: {
+          userId,
+          nickname,
+        } satisfies Participant,
+      })
 
       if (!call) {
         return
@@ -145,17 +174,15 @@ export function usePeerConnection({
     socket.on('user-left', ({ userId: leftUserId }: { userId: string }) => {
       addLog(`참가자 퇴장: ${leftUserId}`)
       calls.get(leftUserId)?.close()
-      calls.delete(leftUserId)
-      nicknames.delete(leftUserId)
-      setRemoteStreams((previousStreams) =>
-        previousStreams.filter((stream) => stream.userId !== leftUserId),
-      )
+      removeRemoteParticipant(leftUserId)
     })
 
     return () => {
       socket.emit('leave-room')
       socket.disconnect()
       calls.forEach((call) => call.close())
+      calls.clear()
+      nicknames.clear()
       peer.destroy()
       setRemoteStreams([])
       setIsPeerReady(false)

@@ -86,11 +86,25 @@
 .video-grid-tiles {
   height: 100%;
   display: grid;
+  gap: 16px;
 }
 
-.video-grid-tiles.split {
+.video-grid-tiles.layout-single {
+  grid-template-columns: 1fr;
+}
+
+.video-grid-tiles.layout-duo,
+.video-grid-tiles.layout-quad {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+}
+
+.video-grid-tiles.layout-auto {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.video-grid-tiles.layout-auto .video-tile,
+.video-grid-tiles.layout-quad .video-tile {
+  min-height: 240px;
 }
 
 .video-grid-message,
@@ -321,7 +335,9 @@
     min-height: 360px;
   }
 
-  .video-grid-tiles.split {
+  .video-grid-tiles.layout-duo,
+  .video-grid-tiles.layout-quad,
+  .video-grid-tiles.layout-auto {
     grid-template-columns: 1fr;
   }
 }

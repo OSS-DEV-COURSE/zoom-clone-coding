@@ -1,5 +1,5 @@
 import VideoTile from './VideoTile'
-import type { RemoteStream } from '../hooks/usePeerConnection'
+import type { RemoteStream } from '../types/meeting'
 
 type VideoGridProps = {
   localStream: MediaStream | null
@@ -9,7 +9,26 @@ type VideoGridProps = {
   error: string | null
 }
 
+function getVideoGridClassName(participantCount: number) {
+  if (participantCount <= 1) {
+    return 'video-grid-tiles layout-single'
+  }
+
+  if (participantCount === 2) {
+    return 'video-grid-tiles layout-duo'
+  }
+
+  if (participantCount <= 4) {
+    return 'video-grid-tiles layout-quad'
+  }
+
+  return 'video-grid-tiles layout-auto'
+}
+
 function VideoGrid({ localStream, remoteStreams, nickname, isLoading, error }: VideoGridProps) {
+  const participantCount = remoteStreams.length + 1
+  const gridClassName = getVideoGridClassName(participantCount)
+
   return (
     <section className="video-grid" aria-label="회의 화면 영역">
       {isLoading ? (
@@ -27,13 +46,13 @@ function VideoGrid({ localStream, remoteStreams, nickname, isLoading, error }: V
       ) : null}
 
       {!isLoading && !error ? (
-        <div className={remoteStreams.length > 0 ? 'video-grid-tiles split' : 'video-grid-tiles'}>
+        <div className={gridClassName}>
           <VideoTile stream={localStream} nickname={nickname} muted isLocal />
           {remoteStreams.map((remoteStream) => (
             <VideoTile
               key={remoteStream.userId}
               stream={remoteStream.stream}
-              nickname={remoteStream.nickname ?? remoteStream.userId}
+              nickname={remoteStream.nickname}
             />
           ))}
         </div>
