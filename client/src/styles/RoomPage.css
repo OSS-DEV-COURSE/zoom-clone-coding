@@ -196,6 +196,27 @@
   color: rgba(214, 226, 239, 0.72);
 }
 
+.activity-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.activity-list li {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #ffffff;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.activity-list .activity-empty {
+  color: rgba(214, 226, 239, 0.6);
+}
+
 .room-meta {
   margin: 18px 0 0;
   display: grid;

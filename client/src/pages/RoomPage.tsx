@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import ControlBar from '../components/ControlBar'
 import VideoGrid from '../components/VideoGrid'
 import { useMediaStream } from '../hooks/useMediaStream'
+import { useSocket } from '../hooks/useSocket'
 import '../styles/RoomPage.css'
 
 const nicknameStorageKey = 'zoom-clone-nickname'
@@ -12,6 +13,11 @@ function RoomPage() {
   const { roomId = '' } = useParams()
   const nickname = useMemo(() => localStorage.getItem(nicknameStorageKey)?.trim() ?? '', [])
   const { localStream, isLoading, error } = useMediaStream()
+  const { activityLogs, userId } = useSocket({
+    roomId,
+    nickname,
+    enabled: Boolean(roomId && nickname),
+  })
 
   useEffect(() => {
     if (!nickname) {
@@ -49,15 +55,16 @@ function RoomPage() {
 
           <aside className="room-sidebar">
             <div className="room-panel">
-              <p className="room-panel-label">Media Status</p>
-              <h2>내 미디어 상태</h2>
-              <p>
-                {isLoading
-                  ? '카메라와 마이크 권한을 요청하는 중입니다.'
-                  : error
-                    ? '브라우저 권한 또는 장치 상태를 확인해주세요.'
-                    : '카메라와 마이크 스트림을 정상적으로 연결했습니다.'}
-              </p>
+              <p className="room-panel-label">Activity</p>
+              <h2>회의방 이벤트</h2>
+              <p>같은 roomId에 누가 들어오고 나가는지 이 영역에서 확인합니다.</p>
+              <ul className="activity-list">
+                {activityLogs.length === 0 ? (
+                  <li className="activity-empty">아직 입장/퇴장 이벤트가 없습니다.</li>
+                ) : (
+                  activityLogs.map((log) => <li key={log.id}>{log.message}</li>)
+                )}
+              </ul>
             </div>
 
             <div className="room-panel muted">
@@ -71,6 +78,10 @@ function RoomPage() {
                 <div>
                   <dt>닉네임</dt>
                   <dd>{nickname}</dd>
+                </div>
+                <div>
+                  <dt>userId</dt>
+                  <dd>{userId}</dd>
                 </div>
                 <div>
                   <dt>미디어 상태</dt>

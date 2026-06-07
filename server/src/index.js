@@ -28,46 +28,37 @@ function createRoomId() {
   return randomUUID().replace(/-/g, "").slice(0, ROOM_ID_LENGTH).toUpperCase();
 }
 
-function getRoomSnapshot(roomId) {
-  const room = rooms.get(roomId);
+function ensureRoom(roomId) {
+  const normalizedRoomId = roomId.trim();
 
-  if (!room) {
-    return null;
+  if (!rooms.has(normalizedRoomId)) {
+    rooms.set(normalizedRoomId, {
+      createdAt: new Date().toISOString(),
+      participants: new Map(),
+    });
   }
 
-  return {
-    roomId,
-    createdAt: room.createdAt,
-    participantCount: room.participants.size,
-    participants: Array.from(room.participants.values()),
-  };
+  return rooms.get(normalizedRoomId);
 }
 
-function broadcastRoomState(roomId) {
-  const roomSnapshot = getRoomSnapshot(roomId);
+function removeParticipant(socket) {
+  const roomId = socket.data.roomId;
 
-  if (!roomSnapshot) {
+  if (!roomId) {
     return;
   }
 
-  io.to(roomId).emit("room-state", roomSnapshot);
-}
-
-function removeParticipant(roomId, participantId) {
   const room = rooms.get(roomId);
 
   if (!room) {
     return;
   }
 
-  room.participants.delete(participantId);
+  room.participants.delete(socket.id);
 
   if (room.participants.size === 0) {
     rooms.delete(roomId);
-    return;
   }
-
-  broadcastRoomState(roomId);
 }
 
 app.get("/api/health", (_request, response) => {
@@ -91,101 +82,64 @@ app.post("/api/rooms", (_request, response) => {
   });
 });
 
-app.get("/api/rooms/:roomId", (request, response) => {
-  const roomId = request.params.roomId.toUpperCase();
-  const roomSnapshot = getRoomSnapshot(roomId);
-
-  if (!roomSnapshot) {
-    response.status(404).json({
-      message: "존재하지 않는 회의방입니다.",
-    });
-    return;
-  }
-
-  response.json(roomSnapshot);
-});
-
 io.on("connection", (socket) => {
-  socket.on("join-room", ({ roomId, participantName }, callback) => {
-    const normalizedRoomId = roomId?.toUpperCase();
-    const normalizedName = participantName?.trim();
-    const room = rooms.get(normalizedRoomId);
+  socket.on("join-room", ({ roomId, userId, nickname }) => {
+    const normalizedRoomId = roomId?.trim();
+    const normalizedUserId = userId?.trim();
+    const normalizedNickname = nickname?.trim();
 
-    if (!normalizedRoomId || !room) {
-      callback?.({
-        ok: false,
-        message: "회의방을 찾을 수 없습니다.",
-      });
+    if (!normalizedRoomId || !normalizedUserId || !normalizedNickname) {
       return;
     }
 
-    if (!normalizedName) {
-      callback?.({
-        ok: false,
-        message: "표시 이름을 입력해주세요.",
-      });
-      return;
-    }
+    const room = ensureRoom(normalizedRoomId);
 
     socket.data.roomId = normalizedRoomId;
-    socket.data.participantId = socket.id;
+    socket.data.userId = normalizedUserId;
+    socket.data.nickname = normalizedNickname;
 
     room.participants.set(socket.id, {
-      id: socket.id,
-      name: normalizedName,
-      joinedAt: new Date().toISOString(),
-      isMicEnabled: false,
-      isCameraEnabled: false,
+      userId: normalizedUserId,
+      nickname: normalizedNickname,
     });
 
     socket.join(normalizedRoomId);
-    callback?.({
-      ok: true,
-      room: getRoomSnapshot(normalizedRoomId),
-      participantId: socket.id,
+    socket.to(normalizedRoomId).emit("user-joined", {
+      userId: normalizedUserId,
+      nickname: normalizedNickname,
     });
-    broadcastRoomState(normalizedRoomId);
-  });
-
-  socket.on("update-media-state", ({ isMicEnabled, isCameraEnabled }) => {
-    const roomId = socket.data.roomId;
-    const room = rooms.get(roomId);
-    const participant = room?.participants.get(socket.id);
-
-    if (!roomId || !room || !participant) {
-      return;
-    }
-
-    room.participants.set(socket.id, {
-      ...participant,
-      isMicEnabled: Boolean(isMicEnabled),
-      isCameraEnabled: Boolean(isCameraEnabled),
-    });
-
-    broadcastRoomState(roomId);
   });
 
   socket.on("leave-room", () => {
     const roomId = socket.data.roomId;
+    const userId = socket.data.userId;
 
-    if (!roomId) {
+    if (!roomId || !userId) {
       return;
     }
 
+    socket.to(roomId).emit("user-left", {
+      userId,
+    });
     socket.leave(roomId);
+    removeParticipant(socket);
     delete socket.data.roomId;
-    delete socket.data.participantId;
-    removeParticipant(roomId, socket.id);
+    delete socket.data.userId;
+    delete socket.data.nickname;
   });
 
   socket.on("disconnect", () => {
     const roomId = socket.data.roomId;
+    const userId = socket.data.userId;
 
-    if (!roomId) {
+    if (!roomId || !userId) {
       return;
     }
 
-    removeParticipant(roomId, socket.id);
+    socket.to(roomId).emit("user-left", {
+      userId,
+    });
+    removeParticipant(socket);
   });
 });
 
