@@ -14,8 +14,8 @@ function RoomPage() {
   const nickname = useMemo(() => localStorage.getItem(nicknameStorageKey)?.trim() ?? '', [])
   const { localStream, isLoading, error } = useMediaStream()
   const [isAudioEnabled, setIsAudioEnabled] = useState(true)
-  const isVideoEnabled = localStream?.getVideoTracks().every((track) => track.enabled) ?? true
-  const { activityLogs, remoteStreams, userId, isPeerReady } = usePeerConnection({
+  const [isVideoEnabled, setIsVideoEnabled] = useState(true)
+  const { activityLogs, remoteStreams, remoteMediaStates, userId, isPeerReady } = usePeerConnection({
     roomId,
     nickname,
     localStream,
@@ -42,8 +42,22 @@ function RoomPage() {
     })
   }, [isAudioEnabled, localStream])
 
+  useEffect(() => {
+    if (!localStream) {
+      return
+    }
+
+    localStream.getVideoTracks().forEach((track) => {
+      track.enabled = isVideoEnabled
+    })
+  }, [isVideoEnabled, localStream])
+
   function handleToggleAudio() {
     setIsAudioEnabled((previousState) => !previousState)
+  }
+
+  function handleToggleVideo() {
+    setIsVideoEnabled((previousState) => !previousState)
   }
 
   if (!nickname) {
@@ -69,7 +83,9 @@ function RoomPage() {
             <VideoGrid
               localStream={localStream}
               remoteStreams={remoteStreams}
+              remoteMediaStates={remoteMediaStates}
               nickname={nickname}
+              isVideoEnabled={isVideoEnabled}
               isLoading={isLoading}
               error={error}
             />
@@ -128,6 +144,10 @@ function RoomPage() {
                   <dd>{isAudioEnabled ? '켜짐' : '꺼짐'}</dd>
                 </div>
                 <div>
+                  <dt>카메라 상태</dt>
+                  <dd>{isVideoEnabled ? '켜짐' : '꺼짐'}</dd>
+                </div>
+                <div>
                   <dt>원격 참가자 수</dt>
                   <dd>{remoteStreams.length}명</dd>
                 </div>
@@ -137,7 +157,12 @@ function RoomPage() {
         </section>
       </section>
 
-      <ControlBar isAudioEnabled={isAudioEnabled} onToggleAudio={handleToggleAudio} />
+      <ControlBar
+        isAudioEnabled={isAudioEnabled}
+        isVideoEnabled={isVideoEnabled}
+        onToggleAudio={handleToggleAudio}
+        onToggleVideo={handleToggleVideo}
+      />
     </main>
   )
 }

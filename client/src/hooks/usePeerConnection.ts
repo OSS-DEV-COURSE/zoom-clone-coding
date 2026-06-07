@@ -5,6 +5,7 @@ import type {
   MediaState,
   MediaStateUpdate,
   Participant,
+  RemoteMediaStateMap,
   RemoteStream,
 } from '../types/meeting'
 
@@ -25,6 +26,7 @@ type UsePeerConnectionResult = {
   userId: string
   activityLogs: ActivityLog[]
   remoteStreams: RemoteStream[]
+  remoteMediaStates: RemoteMediaStateMap
   isPeerReady: boolean
 }
 
@@ -60,15 +62,21 @@ export function usePeerConnection({
   const userId = useMemo(() => getOrCreateUserId(), [])
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([])
   const [remoteStreams, setRemoteStreams] = useState<RemoteStream[]>([])
+  const [remoteMediaStates, setRemoteMediaStates] = useState<RemoteMediaStateMap>({})
   const [isPeerReady, setIsPeerReady] = useState(false)
   const callsRef = useRef<Map<string, MediaConnection>>(new Map())
   const nicknamesRef = useRef<Map<string, string>>(new Map())
+  const remoteMediaStatesRef = useRef<RemoteMediaStateMap>({})
   const socketRef = useRef<Socket | null>(null)
   const mediaStateRef = useRef(mediaState)
 
   useEffect(() => {
     mediaStateRef.current = mediaState
   }, [mediaState])
+
+  useEffect(() => {
+    remoteMediaStatesRef.current = remoteMediaStates
+  }, [remoteMediaStates])
 
   useEffect(() => {
     if (!enabled || !roomId.trim() || !nickname.trim() || !localStream) {
@@ -100,6 +108,11 @@ export function usePeerConnection({
       setRemoteStreams((previousStreams) =>
         previousStreams.filter((stream) => stream.userId !== remoteUserId),
       )
+      setRemoteMediaStates((previousStates) => {
+        const nextStates = { ...previousStates }
+        delete nextStates[remoteUserId]
+        return nextStates
+      })
     }
 
     function bindCallEvents(call: MediaConnection, remoteUserId: string, remoteNickname?: string) {
@@ -173,6 +186,13 @@ export function usePeerConnection({
         return
       }
 
+      socket.emit('user-media-state-changed', {
+        roomId,
+        userId,
+        isAudioEnabled: mediaStateRef.current.isAudioEnabled,
+        isVideoEnabled: mediaStateRef.current.isVideoEnabled,
+      })
+
       if (calls.has(remoteUserId)) {
         return
       }
@@ -202,18 +222,43 @@ export function usePeerConnection({
       userId: remoteUserId,
       nickname: remoteNickname,
       isAudioEnabled,
+      isVideoEnabled,
     }: MediaStateUpdate) => {
       if (remoteUserId === userId) {
         return
       }
 
       const resolvedNickname = remoteNickname || nicknames.get(remoteUserId) || remoteUserId
+      const previousState = remoteMediaStatesRef.current[remoteUserId]
       nicknames.set(remoteUserId, resolvedNickname)
-      addLog(
-        isAudioEnabled
-          ? `${resolvedNickname}님이 음소거를 해제했습니다.`
-          : `${resolvedNickname}님이 음소거했습니다.`,
-      )
+
+      setRemoteMediaStates((previousStates) => ({
+        ...previousStates,
+        [remoteUserId]: {
+          isAudioEnabled,
+          isVideoEnabled,
+        },
+      }))
+
+      if (!previousState) {
+        return
+      }
+
+      if (previousState.isAudioEnabled !== isAudioEnabled) {
+        addLog(
+          isAudioEnabled
+            ? `${resolvedNickname}님이 음소거를 해제했습니다.`
+            : `${resolvedNickname}님이 음소거했습니다.`,
+        )
+      }
+
+      if (previousState.isVideoEnabled !== isVideoEnabled) {
+        addLog(
+          isVideoEnabled
+            ? `${resolvedNickname}님이 비디오를 켰습니다.`
+            : `${resolvedNickname}님이 비디오를 껐습니다.`,
+        )
+      }
     })
 
     return () => {
@@ -225,6 +270,7 @@ export function usePeerConnection({
       nicknames.clear()
       peer.destroy()
       setRemoteStreams([])
+      setRemoteMediaStates({})
       setIsPeerReady(false)
     }
   }, [
@@ -258,6 +304,7 @@ export function usePeerConnection({
     userId,
     activityLogs,
     remoteStreams,
+    remoteMediaStates,
     isPeerReady,
   }
 }

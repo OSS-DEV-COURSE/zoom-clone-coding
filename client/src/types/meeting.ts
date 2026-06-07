@@ -15,3 +15,5 @@ export type RemoteStream = {
 }
 
 export type MediaStateUpdate = Participant & MediaState
+
+export type RemoteMediaStateMap = Record<string, MediaState>

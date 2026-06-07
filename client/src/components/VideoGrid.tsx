@@ -1,10 +1,12 @@
 import VideoTile from './VideoTile'
-import type { RemoteStream } from '../types/meeting'
+import type { RemoteMediaStateMap, RemoteStream } from '../types/meeting'
 
 type VideoGridProps = {
   localStream: MediaStream | null
   remoteStreams: RemoteStream[]
+  remoteMediaStates: RemoteMediaStateMap
   nickname: string
+  isVideoEnabled: boolean
   isLoading: boolean
   error: string | null
 }
@@ -25,7 +27,15 @@ function getVideoGridClassName(participantCount: number) {
   return 'video-grid-tiles layout-auto'
 }
 
-function VideoGrid({ localStream, remoteStreams, nickname, isLoading, error }: VideoGridProps) {
+function VideoGrid({
+  localStream,
+  remoteStreams,
+  remoteMediaStates,
+  nickname,
+  isVideoEnabled,
+  isLoading,
+  error,
+}: VideoGridProps) {
   const participantCount = remoteStreams.length + 1
   const gridClassName = getVideoGridClassName(participantCount)
 
@@ -47,12 +57,21 @@ function VideoGrid({ localStream, remoteStreams, nickname, isLoading, error }: V
 
       {!isLoading && !error ? (
         <div className={gridClassName}>
-          <VideoTile stream={localStream} nickname={nickname} muted isLocal />
+          <VideoTile
+            stream={localStream}
+            nickname={nickname}
+            isVideoEnabled={isVideoEnabled}
+            muted
+            isLocal
+          />
           {remoteStreams.map((remoteStream) => (
             <VideoTile
               key={remoteStream.userId}
               stream={remoteStream.stream}
               nickname={remoteStream.nickname}
+              isVideoEnabled={
+                remoteMediaStates[remoteStream.userId]?.isVideoEnabled ?? true
+              }
             />
           ))}
         </div>

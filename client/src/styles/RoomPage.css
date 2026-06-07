@@ -153,6 +153,12 @@
     #11161d;
 }
 
+.video-tile.video-tile-off {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent),
+    #05070b;
+}
+
 .video-element {
   position: absolute;
   inset: 0;
