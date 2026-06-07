@@ -7,6 +7,8 @@ type Participant = {
   id: string
   name: string
   joinedAt: string
+  isMicEnabled: boolean
+  isCameraEnabled: boolean
 }
 
 type RoomState = {
@@ -18,6 +20,13 @@ type RoomState = {
 
 type NavigationState = {
   displayName?: string
+}
+
+type JoinRoomResponse = {
+  ok: boolean
+  message?: string
+  room?: RoomState
+  participantId?: string
 }
 
 const sessionNameKey = 'zoom-clone-display-name'
@@ -53,6 +62,20 @@ function formatJoinedTime(joinedAt: string) {
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(joinedAt))
+}
+
+function getMediaErrorMessage(error: unknown) {
+  if (error instanceof DOMException) {
+    if (error.name === 'NotAllowedError') {
+      return '브라우저에서 카메라 또는 마이크 권한이 거부되었습니다.'
+    }
+
+    if (error.name === 'NotFoundError') {
+      return '사용 가능한 카메라 또는 마이크 장치를 찾을 수 없습니다.'
+    }
+  }
+
+  return '카메라와 마이크를 초기화하지 못했습니다.'
 }
 
 function HomePage() {
@@ -119,11 +142,11 @@ function HomePage() {
   return (
     <main className="shell">
       <section className="hero-panel">
-        <p className="eyebrow">Stage 01</p>
-        <h1>Remote room, ready in seconds.</h1>
+        <p className="eyebrow">Stage 02</p>
+        <h1>Local media, meeting-ready.</h1>
         <p className="hero-copy">
-          첫 단계에서는 회의방 생성과 입장 플로우를 완성합니다. 방을 만들고 링크 대신 회의 ID로
-          진입한 뒤, 참가자 목록과 연결 상태를 확인할 수 있습니다.
+          이번 단계에서는 회의방 입장 후 카메라와 마이크를 로컬에서 연결하고 제어합니다. 참가자
+          목록에는 각 사용자의 미디어 상태가 실시간으로 반영됩니다.
         </p>
         <div className="hero-band">
           <div>
@@ -189,6 +212,7 @@ function RoomPage() {
   const location = useLocation()
   const params = useParams()
   const socketRef = useRef<Socket | null>(null)
+  const localVideoRef = useRef<HTMLVideoElement | null>(null)
   const roomId = normalizeRoomId(params.roomId ?? '')
   const navigationState = location.state as NavigationState | null
   const [displayName, setDisplayName] = useState(
@@ -199,6 +223,11 @@ function RoomPage() {
   const [statusText, setStatusText] = useState('서버에 연결 중...')
   const [errorMessage, setErrorMessage] = useState('')
   const [nameDraft, setNameDraft] = useState('')
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null)
+  const [isPreparingMedia, setIsPreparingMedia] = useState(false)
+  const [mediaErrorMessage, setMediaErrorMessage] = useState('')
+  const [isMicEnabled, setIsMicEnabled] = useState(false)
+  const [isCameraEnabled, setIsCameraEnabled] = useState(false)
 
   const currentParticipant = useMemo(
     () => roomState?.participants.find((participant) => participant.id === participantId) ?? null,
@@ -226,23 +255,22 @@ function RoomPage() {
 
     socket.on('connect', () => {
       setStatusText('회의방에 입장하는 중...')
-      socket.emit('join-room', { roomId, participantName: displayName.trim() }, (response: {
-        ok: boolean
-        message?: string
-        room?: RoomState
-        participantId?: string
-      }) => {
-        if (!response.ok || !response.room || !response.participantId) {
-          setErrorMessage(response.message ?? '회의방에 입장할 수 없습니다.')
-          setStatusText('입장 실패')
-          return
-        }
+      socket.emit(
+        'join-room',
+        { roomId, participantName: displayName.trim() },
+        (response: JoinRoomResponse) => {
+          if (!response.ok || !response.room || !response.participantId) {
+            setErrorMessage(response.message ?? '회의방에 입장할 수 없습니다.')
+            setStatusText('입장 실패')
+            return
+          }
 
-        setParticipantId(response.participantId)
-        setRoomState(response.room)
-        setStatusText('연결 완료')
-        setErrorMessage('')
-      })
+          setParticipantId(response.participantId)
+          setRoomState(response.room)
+          setStatusText('연결 완료')
+          setErrorMessage('')
+        },
+      )
     })
 
     socket.on('room-state', (nextRoomState: RoomState) => {
@@ -260,6 +288,80 @@ function RoomPage() {
     }
   }, [displayName, roomId])
 
+  useEffect(() => {
+    if (!displayName.trim() || !roomId) {
+      return
+    }
+
+    let cancelled = false
+    let activeStream: MediaStream | null = null
+
+    async function prepareLocalMedia() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setMediaErrorMessage('이 브라우저는 카메라와 마이크 접근을 지원하지 않습니다.')
+        return
+      }
+
+      try {
+        setIsPreparingMedia(true)
+        setMediaErrorMessage('')
+        const nextStream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: true,
+        })
+
+        if (cancelled) {
+          nextStream.getTracks().forEach((track) => track.stop())
+          return
+        }
+
+        activeStream = nextStream
+        setLocalStream(nextStream)
+        setIsMicEnabled(nextStream.getAudioTracks().some((track) => track.enabled))
+        setIsCameraEnabled(nextStream.getVideoTracks().some((track) => track.enabled))
+      } catch (error) {
+        if (!cancelled) {
+          setMediaErrorMessage(getMediaErrorMessage(error))
+          setStatusText('미디어 권한 확인 필요')
+        }
+      } finally {
+        if (!cancelled) {
+          setIsPreparingMedia(false)
+        }
+      }
+    }
+
+    prepareLocalMedia()
+
+    return () => {
+      cancelled = true
+      setLocalStream((currentStream) => {
+        currentStream?.getTracks().forEach((track) => track.stop())
+        return null
+      })
+      activeStream?.getTracks().forEach((track) => track.stop())
+    }
+  }, [displayName, roomId])
+
+  useEffect(() => {
+    if (!localVideoRef.current) {
+      return
+    }
+
+    localVideoRef.current.srcObject = localStream
+  }, [localStream])
+
+  useEffect(() => {
+    if (!participantId) {
+      return
+    }
+
+    socketRef.current?.emit('update-media-state', {
+      isMicEnabled,
+      isCameraEnabled,
+    })
+  }, [isCameraEnabled, isMicEnabled, participantId])
+
   function handleSaveName(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
@@ -275,6 +377,7 @@ function RoomPage() {
   function handleLeaveRoom() {
     socketRef.current?.emit('leave-room')
     socketRef.current?.disconnect()
+    localStream?.getTracks().forEach((track) => track.stop())
     navigate('/')
   }
 
@@ -285,6 +388,30 @@ function RoomPage() {
     } catch {
       setStatusText('클립보드 복사에 실패했습니다.')
     }
+  }
+
+  function handleToggleAudio() {
+    if (!localStream) {
+      return
+    }
+
+    const nextValue = !isMicEnabled
+    localStream.getAudioTracks().forEach((track) => {
+      track.enabled = nextValue
+    })
+    setIsMicEnabled(nextValue)
+  }
+
+  function handleToggleVideo() {
+    if (!localStream) {
+      return
+    }
+
+    const nextValue = !isCameraEnabled
+    localStream.getVideoTracks().forEach((track) => {
+      track.enabled = nextValue
+    })
+    setIsCameraEnabled(nextValue)
   }
 
   if (!displayName.trim()) {
@@ -328,18 +455,78 @@ function RoomPage() {
           <article className="screen-panel">
             <div className="screen-copy">
               <h1>{roomId}</h1>
-              <p>영상/음성, 채팅, 화면 공유는 다음 단계에서 이 화면에 이어서 구현합니다.</p>
+              <p>이번 단계에서는 로컬 카메라/마이크를 연결하고, 참가자별 미디어 상태를 동기화합니다.</p>
             </div>
+
+            <div className="media-toolbar">
+              <button
+                type="button"
+                className={isMicEnabled ? 'toolbar-button active' : 'toolbar-button'}
+                onClick={handleToggleAudio}
+                disabled={!localStream}
+              >
+                {isMicEnabled ? '마이크 ON' : '마이크 OFF'}
+              </button>
+              <button
+                type="button"
+                className={isCameraEnabled ? 'toolbar-button active' : 'toolbar-button'}
+                onClick={handleToggleVideo}
+                disabled={!localStream}
+              >
+                {isCameraEnabled ? '카메라 ON' : '카메라 OFF'}
+              </button>
+              <span className="media-hint">
+                {isPreparingMedia ? '카메라와 마이크 연결 중...' : '다음 단계에서 이 스트림을 WebRTC 피어 연결에 사용합니다.'}
+              </span>
+            </div>
+
             <div className="tile-grid">
-              {roomState?.participants.map((participant) => (
-                <div
-                  key={participant.id}
-                  className={participant.id === participantId ? 'video-tile active' : 'video-tile'}
-                >
-                  <span>{participant.id === participantId ? 'You' : 'Guest'}</span>
-                  <strong>{participant.name}</strong>
-                </div>
-              ))}
+              {roomState?.participants.map((participant) => {
+                const isCurrentUser = participant.id === participantId
+
+                return (
+                  <div key={participant.id} className={isCurrentUser ? 'video-tile active' : 'video-tile'}>
+                    <div className="tile-header">
+                      <span>{isCurrentUser ? 'You' : 'Guest'}</span>
+                      <div className="tile-badges">
+                        <span className={participant.isMicEnabled ? 'mini-badge on' : 'mini-badge off'}>
+                          {participant.isMicEnabled ? 'Mic on' : 'Mic off'}
+                        </span>
+                        <span className={participant.isCameraEnabled ? 'mini-badge on' : 'mini-badge off'}>
+                          {participant.isCameraEnabled ? 'Cam on' : 'Cam off'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isCurrentUser && localStream ? (
+                      <div className="video-surface">
+                        <video
+                          ref={localVideoRef}
+                          autoPlay
+                          muted
+                          playsInline
+                          className={isCameraEnabled ? 'local-video' : 'local-video hidden'}
+                        />
+                        {!isCameraEnabled ? (
+                          <div className="video-placeholder">
+                            <strong>{participant.name}</strong>
+                            <span>카메라가 꺼져 있습니다.</span>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="video-placeholder remote">
+                        <strong>{participant.name}</strong>
+                        <span>
+                          {participant.isCameraEnabled
+                            ? '원격 비디오는 WebRTC 단계에서 연결됩니다.'
+                            : '카메라가 꺼져 있습니다.'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </article>
 
@@ -347,7 +534,19 @@ function RoomPage() {
             <article className="sidebar-card">
               <p className="chip">Me</p>
               <h2>{currentParticipant?.name ?? displayName}</h2>
-              <p className="muted-copy">현재 단계에서는 참가자 목록 동기화와 안전한 입장/퇴장 정리에 집중합니다.</p>
+              <p className="muted-copy">
+                카메라와 마이크 상태는 서버를 통해 동기화되며, 퇴장 시 로컬 트랙도 함께 정리됩니다.
+              </p>
+              <div className="status-grid">
+                <div>
+                  <span>마이크</span>
+                  <strong>{isMicEnabled ? 'ON' : 'OFF'}</strong>
+                </div>
+                <div>
+                  <span>카메라</span>
+                  <strong>{isCameraEnabled ? 'ON' : 'OFF'}</strong>
+                </div>
+              </div>
             </article>
 
             <article className="sidebar-card">
@@ -360,7 +559,11 @@ function RoomPage() {
                   <li key={participant.id}>
                     <div>
                       <strong>{participant.name}</strong>
-                      <span>{participant.id === participantId ? '나' : '참가자'}</span>
+                      <span>
+                        {participant.id === participantId ? '나' : '참가자'} ·{' '}
+                        {participant.isMicEnabled ? '마이크 ON' : '마이크 OFF'} ·{' '}
+                        {participant.isCameraEnabled ? '카메라 ON' : '카메라 OFF'}
+                      </span>
                     </div>
                     <time>{formatJoinedTime(participant.joinedAt)}</time>
                   </li>
@@ -370,6 +573,7 @@ function RoomPage() {
           </aside>
         </div>
 
+        {mediaErrorMessage ? <p className="warning-banner">{mediaErrorMessage}</p> : null}
         {errorMessage ? <p className="error-banner">{errorMessage}</p> : null}
       </section>
     </main>

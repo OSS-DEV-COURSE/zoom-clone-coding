@@ -53,6 +53,23 @@ function broadcastRoomState(roomId) {
   io.to(roomId).emit("room-state", roomSnapshot);
 }
 
+function removeParticipant(roomId, participantId) {
+  const room = rooms.get(roomId);
+
+  if (!room) {
+    return;
+  }
+
+  room.participants.delete(participantId);
+
+  if (room.participants.size === 0) {
+    rooms.delete(roomId);
+    return;
+  }
+
+  broadcastRoomState(roomId);
+}
+
 app.get("/api/health", (_request, response) => {
   response.json({ ok: true });
 });
@@ -117,6 +134,8 @@ io.on("connection", (socket) => {
       id: socket.id,
       name: normalizedName,
       joinedAt: new Date().toISOString(),
+      isMicEnabled: false,
+      isCameraEnabled: false,
     });
 
     socket.join(normalizedRoomId);
@@ -128,6 +147,24 @@ io.on("connection", (socket) => {
     broadcastRoomState(normalizedRoomId);
   });
 
+  socket.on("update-media-state", ({ isMicEnabled, isCameraEnabled }) => {
+    const roomId = socket.data.roomId;
+    const room = rooms.get(roomId);
+    const participant = room?.participants.get(socket.id);
+
+    if (!roomId || !room || !participant) {
+      return;
+    }
+
+    room.participants.set(socket.id, {
+      ...participant,
+      isMicEnabled: Boolean(isMicEnabled),
+      isCameraEnabled: Boolean(isCameraEnabled),
+    });
+
+    broadcastRoomState(roomId);
+  });
+
   socket.on("leave-room", () => {
     const roomId = socket.data.roomId;
 
@@ -135,23 +172,10 @@ io.on("connection", (socket) => {
       return;
     }
 
-    const room = rooms.get(roomId);
-
-    if (!room) {
-      return;
-    }
-
-    room.participants.delete(socket.id);
     socket.leave(roomId);
     delete socket.data.roomId;
     delete socket.data.participantId;
-
-    if (room.participants.size === 0) {
-      rooms.delete(roomId);
-      return;
-    }
-
-    broadcastRoomState(roomId);
+    removeParticipant(roomId, socket.id);
   });
 
   socket.on("disconnect", () => {
@@ -161,20 +185,7 @@ io.on("connection", (socket) => {
       return;
     }
 
-    const room = rooms.get(roomId);
-
-    if (!room) {
-      return;
-    }
-
-    room.participants.delete(socket.id);
-
-    if (room.participants.size === 0) {
-      rooms.delete(roomId);
-      return;
-    }
-
-    broadcastRoomState(roomId);
+    removeParticipant(roomId, socket.id);
   });
 });
 
