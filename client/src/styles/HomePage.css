@@ -1,0 +1,132 @@
+.home-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.home-card {
+  width: min(100%, 920px);
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 24px;
+  padding: 28px;
+  border-radius: 32px;
+  background: rgba(255, 251, 244, 0.9);
+  border: 1px solid rgba(14, 39, 66, 0.08);
+  box-shadow: 0 24px 80px rgba(16, 27, 47, 0.12);
+}
+
+.home-copy {
+  padding: 12px;
+}
+
+.home-kicker {
+  margin: 0 0 14px;
+  font-size: 0.78rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #1f6c82;
+}
+
+.home-copy h1 {
+  margin: 0;
+  font-size: clamp(2.8rem, 7vw, 5rem);
+  line-height: 0.94;
+  letter-spacing: -0.06em;
+  color: #10253f;
+}
+
+.home-description {
+  margin: 20px 0 0;
+  max-width: 440px;
+  color: rgba(16, 37, 63, 0.72);
+  font-size: 1.02rem;
+}
+
+.home-form {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 28px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(247, 242, 232, 0.88));
+}
+
+.home-field {
+  display: grid;
+  gap: 8px;
+}
+
+.home-field span {
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: #10253f;
+}
+
+.home-field input {
+  width: 100%;
+  padding: 15px 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(16, 37, 63, 0.12);
+  background: rgba(255, 255, 255, 0.96);
+  color: #10253f;
+}
+
+.home-field input:focus {
+  outline: 2px solid rgba(31, 108, 130, 0.24);
+  border-color: rgba(31, 108, 130, 0.3);
+}
+
+.home-actions {
+  display: grid;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.home-button {
+  border: none;
+  border-radius: 18px;
+  padding: 16px 18px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    opacity 120ms ease;
+}
+
+.home-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(16, 27, 47, 0.14);
+}
+
+.home-button.primary {
+  background: linear-gradient(135deg, #147f98, #0e5f7e);
+  color: #f7fcff;
+}
+
+.home-button.secondary {
+  background: linear-gradient(135deg, #f6b43f, #df7e3d);
+  color: #fffaf1;
+}
+
+.home-error {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(211, 77, 59, 0.1);
+  color: #a13226;
+}
+
+@media (max-width: 800px) {
+  .home-card {
+    grid-template-columns: 1fr;
+    padding: 20px;
+    border-radius: 24px;
+  }
+
+  .home-form {
+    padding: 18px;
+    border-radius: 22px;
+  }
+}
