@@ -83,6 +83,16 @@
   display: grid;
 }
 
+.video-grid-tiles {
+  height: 100%;
+  display: grid;
+}
+
+.video-grid-tiles.split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
 .video-grid-message,
 .video-tile {
   position: relative;
@@ -174,6 +184,7 @@
 .room-sidebar {
   display: grid;
   gap: 20px;
+  grid-template-rows: auto auto 1fr;
 }
 
 .room-panel {
@@ -305,7 +316,12 @@
   }
 
   .room-stage,
-  .video-grid {
+  .video-grid,
+  .video-grid-tiles {
     min-height: 360px;
+  }
+
+  .video-grid-tiles.split {
+    grid-template-columns: 1fr;
   }
 }

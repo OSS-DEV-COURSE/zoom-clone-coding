@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import ControlBar from '../components/ControlBar'
 import VideoGrid from '../components/VideoGrid'
 import { useMediaStream } from '../hooks/useMediaStream'
-import { useSocket } from '../hooks/useSocket'
+import { usePeerConnection } from '../hooks/usePeerConnection'
 import '../styles/RoomPage.css'
 
 const nicknameStorageKey = 'zoom-clone-nickname'
@@ -13,10 +13,11 @@ function RoomPage() {
   const { roomId = '' } = useParams()
   const nickname = useMemo(() => localStorage.getItem(nicknameStorageKey)?.trim() ?? '', [])
   const { localStream, isLoading, error } = useMediaStream()
-  const { activityLogs, userId } = useSocket({
+  const { activityLogs, remoteStreams, userId, isPeerReady } = usePeerConnection({
     roomId,
     nickname,
-    enabled: Boolean(roomId && nickname),
+    localStream,
+    enabled: Boolean(roomId && nickname && localStream && !error),
   })
 
   useEffect(() => {
@@ -47,6 +48,7 @@ function RoomPage() {
           <div className="room-stage">
             <VideoGrid
               localStream={localStream}
+              remoteStreams={remoteStreams}
               nickname={nickname}
               isLoading={isLoading}
               error={error}
@@ -54,6 +56,20 @@ function RoomPage() {
           </div>
 
           <aside className="room-sidebar">
+            <div className="room-panel">
+              <p className="room-panel-label">Connection</p>
+              <h2>연결 상태</h2>
+              <p>
+                {isLoading
+                  ? '카메라와 마이크 권한을 요청하는 중입니다.'
+                  : error
+                    ? 'Peer 연결 전에 미디어 권한이 먼저 필요합니다.'
+                    : isPeerReady
+                      ? 'Peer 연결 준비가 완료되었습니다.'
+                      : 'Peer 연결을 준비하는 중입니다.'}
+              </p>
+            </div>
+
             <div className="room-panel">
               <p className="room-panel-label">Activity</p>
               <h2>회의방 이벤트</h2>
@@ -86,6 +102,10 @@ function RoomPage() {
                 <div>
                   <dt>미디어 상태</dt>
                   <dd>{isLoading ? '권한 요청 중' : error ? '연결 실패' : '연결 완료'}</dd>
+                </div>
+                <div>
+                  <dt>원격 참가자 수</dt>
+                  <dd>{remoteStreams.length}명</dd>
                 </div>
               </dl>
             </div>
